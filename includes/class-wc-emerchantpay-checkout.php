@@ -56,6 +56,19 @@ class WC_Emerchantpay_Checkout extends WC_Emerchantpay_Method_Base {
 	 * Additional Method Setting Keys
 	 */
 	const SETTING_KEY_TRANSACTION_TYPES        = 'transaction_types';
+
+	/**
+	 * Setting key for enabling/disabling the option to select only one payment method in the iframe
+	 */
+	const SETTING_KEY_TRANSACTION_TYPES_ENABLE_SELECT_ONLY_ONE = 'transaction_types_enable_select_only_one';
+	const SETTING_KEY_TRANSACTION_TYPES_TO_LABEL               = 'transaction_types_to_label';
+
+	/**
+	 * Setting key for enabling/disabling the option to select only one bank code
+	 */
+	const SETTING_KEY_BANK_CODES_ENABLE_SELECT_ONLY_ONE = 'bank_codes_enable_select_only_one';
+	const SETTING_KEY_BANK_CODES_TO_LABEL               = 'bank_codes_to_label';
+
 	const SETTING_KEY_CHECKOUT_LANGUAGE        = 'checkout_language';
 	const SETTING_KEY_INIT_RECURRING_TXN_TYPES = 'init_recurring_txn_types';
 	const SETTING_KEY_TOKENIZATION             = 'tokenization';
@@ -134,13 +147,125 @@ class WC_Emerchantpay_Checkout extends WC_Emerchantpay_Method_Base {
 	}
 
 	/**
+	 * Return if "select only one" transaction type in the checkout is enabled
+	 *
+	 * @return bool
+	 */
+	public function is_select_only_one_enabled() {
+		return $this->get_option( self::SETTING_KEY_TRANSACTION_TYPES_ENABLE_SELECT_ONLY_ONE ) === self::SETTING_VALUE_YES;
+	}
+
+	/**
+	 * Return if "select only one" bank code in the checkout is enabled
+	 *
+	 * @return bool
+	 */
+	public function is_select_only_one_bank_code_enabled() {
+		return $this->get_option( self::SETTING_KEY_BANK_CODES_ENABLE_SELECT_ONLY_ONE ) === self::SETTING_VALUE_YES;
+	}
+
+	/**
 	 * Override method to show the description instead of any fields
 	 *
 	 * @return void
 	 */
 	public function payment_fields() {
-		$description = $this->get_description();
-		echo esc_html( $description );
+		if ( $this->is_select_only_one_enabled() ) {
+			try {
+				$transaction_types_json = $this->get_option( self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL );
+				if ( empty( $transaction_types_json ) ) {
+					throw new Exception( 'Transaction types are not configured.' );
+				}
+
+				$transaction_types = json_decode( $transaction_types_json, true );
+				if ( ! is_array( $transaction_types ) || empty( $transaction_types ) ) {
+					throw new Exception( 'Invalid or empty transaction types data.' );
+				}
+				echo '<p>Please choose how you’d like to process this payment</p>';
+				echo '<select id="' . self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL . '" name="' . self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL . '">';
+				foreach ( $transaction_types as $key => $data ) {
+					echo '<option data-currencies="' . esc_attr( json_encode( $data['currencies'] ) ) . '" value="' . esc_attr( $key ) . '">' . esc_html( $data['label'] ) . '</option>';
+				}
+				echo '</select>';
+
+				echo '<script>
+(() => {
+    const currency = jQuery(".wcml-dropdown.product.wcml_currency_switcher .wcml-cs-item-toggle").text().trim().substring(0,3);
+    const select = jQuery("#' . self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL . '");
+
+    select.find("option").each(function () {
+        try {
+            const allowedCurrencies = JSON.parse(jQuery(this).attr("data-currencies") || "[]");
+            // If "ALL" is in the allowed currencies, skip the check
+            if (!allowedCurrencies.includes("ALL") && !allowedCurrencies.includes(currency)) {
+                jQuery(this).remove();
+            }
+        } catch (error) {
+            console.error("Error parsing currencies:", error);
+        }
+    });
+
+    // Refresh the select box if needed
+    select.val(select.find("option:first").val());
+})();
+</script>';
+
+				if ( $this->is_select_only_one_bank_code_enabled() ) {
+					$bank_codes_json = $this->get_option( self::SETTING_KEY_BANK_CODES_TO_LABEL );
+					if ( empty( $bank_codes_json ) ) {
+						throw new Exception( 'Bank codes are not configured.' );
+					}
+
+					$bank_codes = json_decode( $bank_codes_json, true );
+					if ( ! is_array( $bank_codes ) || empty( $bank_codes ) ) {
+						throw new Exception( 'Invalid or empty bank codes.' );
+					}
+
+					$bank_codes_select = '<div id="bank_code_select"><p>Please select what online banking solution to use</p><select id="' . self::SETTING_KEY_BANK_CODES_TO_LABEL . '" name="' . self::SETTING_KEY_BANK_CODES_TO_LABEL . '">';
+					foreach ( $bank_codes as $key => $data ) {
+						$bank_codes_select .= '<option data-currencies="' . esc_attr( json_encode( $data['currencies'] ) ) . '" value="' . esc_attr( $key ) . '">' . esc_html( $data['label'] ) . '</option>';
+					}
+					$bank_codes_select .= '</select></div>';
+
+					echo '<script>
+                        function clear_bank_codes(){
+                            if (jQuery("#' . self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL . '").val() == "online_banking") {
+                                jQuery(\'' . $bank_codes_select . '\').insertAfter("#' . self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL . '");
+                                const currency = jQuery(".wcml-dropdown.product.wcml_currency_switcher .wcml-cs-item-toggle").text().trim().substring(0,3);
+                                const bank_select = jQuery("#' . self::SETTING_KEY_BANK_CODES_TO_LABEL . '");
+                                bank_select.find("option").each(function(){
+                                    try {
+                                        const allowedCurrencies = JSON.parse(jQuery(this).attr("data-currencies") || "[]");
+                                        // If "ALL" is in the allowed currencies - skip the check
+                                        if (!allowedCurrencies.includes("ALL") && !allowedCurrencies.includes(currency)) {
+                                            jQuery(this).remove();
+                                        }
+                                    } catch (error) {
+                                        console.error("Error parsing currencies for banks:", error);
+                                    }
+                                });
+
+                                // Refresh the bank select box if needed
+                                bank_select.val(bank_select.find("option:first").val());
+                            } else {
+                                jQuery("#bank_code_select").remove();
+                            }
+                        }
+                        jQuery(document).ready(function(){
+                            clear_bank_codes();
+                        })
+                        jQuery("#' . self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL . '").change(function(){
+                            clear_bank_codes();
+                        })
+                    </script>';
+				}
+			} catch ( Exception $e ) {
+				echo '<p>' . esc_html( $e->getMessage() ) . '</p>';
+			}
+		} else {
+			$description = $this->get_description();
+			echo esc_html( $description );
+		}
 	}
 
 	/**
@@ -213,12 +338,40 @@ class WC_Emerchantpay_Checkout extends WC_Emerchantpay_Method_Base {
 				'description' => static::get_translated_text( 'Select transaction type for the payment transaction' ),
 				'desc_tip'    => true,
 			),
+			self::SETTING_KEY_TRANSACTION_TYPES_ENABLE_SELECT_ONLY_ONE => array(
+				'type'        => 'checkbox',
+				'title'       => static::get_translated_text( 'Enable/Disable' ),
+				'label'       => static::get_translated_text( 'Enable customer to see select of transaction type in the checkout payment gateway line' ),
+				'default'     => self::SETTING_VALUE_NO,
+				'description' => static::get_translated_text(
+					'Enable customer to see select of transaction type in the checkout payment gateway line'
+				),
+			),
+			self::SETTING_KEY_TRANSACTION_TYPES_TO_LABEL => array(
+				'type'        => 'hidden', // Let WooCommerce handle this as a hidden field.
+				'title'       => static::get_translated_text( 'Transaction Type To Label' ),
+				'description' => static::get_translated_text( 'What Label to show of the transaction type to the visitors in the checkout page' ),
+				'desc_tip'    => true,
+			),
 			self::SETTING_KEY_BANK_CODES          => array(
 				'type'        => 'multiselect',
 				'css'         => 'height:auto',
 				'title'       => static::get_translated_text( 'Bank code(s) for Online banking' ),
 				'options'     => $this->get_available_bank_codes(),
 				'description' => static::get_translated_text( 'Select Bank code(s) for Online banking transaction type' ),
+				'desc_tip'    => true,
+			),
+			self::SETTING_KEY_BANK_CODES_ENABLE_SELECT_ONLY_ONE => array(
+				'type'        => 'checkbox',
+				'title'       => static::get_translated_text( 'Enable/Disable' ),
+				'label'       => static::get_translated_text( 'Enable customer to see select of bank codes in the checkout payment gateway line' ),
+				'default'     => self::SETTING_VALUE_NO,
+				'description' => static::get_translated_text( 'Enable customer to see select of bank codes in the checkout payment gateway line' ),
+			),
+			self::SETTING_KEY_BANK_CODES_TO_LABEL => array(
+				'type'        => 'hidden',
+				'title'       => static::get_translated_text( 'Bank Codes to Label' ),
+				'description' => static::get_translated_text( 'What Label to show of the bank code to the visitors in the checkout page' ),
 				'desc_tip'    => true,
 			),
 			self::SETTING_KEY_CHECKOUT_LANGUAGE   => array(

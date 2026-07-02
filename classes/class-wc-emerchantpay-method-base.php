@@ -377,6 +377,38 @@ abstract class WC_Emerchantpay_Method_Base extends WC_Payment_Gateway_CC {
 			$version,
 			true
 		);
+
+		wp_enqueue_script(
+			'custom-attributes-transaction-type',
+			plugins_url(
+				'assets/javascript/payment_settings_custom_attributes_transaction_type.js',
+				plugin_dir_path( __FILE__ )
+			),
+			array(),
+			time(),
+			true
+		);
+
+		wp_enqueue_script(
+			'custom-attributes-bank-code',
+			plugins_url(
+				'assets/javascript/payment_settings_custom_attributes_bank_code.js',
+				plugin_dir_path( __FILE__ )
+			),
+			array(),
+			time(),
+			true
+		);
+
+		wp_enqueue_style(
+			'transaction-labels-style',
+			plugins_url(
+				'assets/css/payment_settings_custom_attributes.css',
+				plugin_dir_path( __FILE__ )
+			),
+			array(),
+			time()
+		);
 	}
 
 	/**
